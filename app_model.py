@@ -785,6 +785,8 @@ with tab1:
     # Before a run: the department as the sidebar sets it up, updating as the
     # sliders move. A run replaces it with the results and animation.
     if not button_run_pressed:
+        # Sets the presets apart from the map, as the results are after a run
+        st.divider()
         st.subheader("Your emergency department")
         # Not st.caption, which fades everything in it, example icons included.
         # style.css makes this look like a caption, fading only the text.
