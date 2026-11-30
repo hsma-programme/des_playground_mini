@@ -29,6 +29,8 @@ EXAMPLE_RECORDS = 300
 EXAMPLE_SEED = 2024
 
 SPARK_CHARS = "▁▂▃▄▅▆▇█"
+# Font for the sparklines: only these characters of it are loaded (style.css)
+SPARK_FONT = "Noto Sans Mono, monospace"
 SPARK_WIDTH = 12
 
 # One entry per step of care. `mean`, `var` and `floor` name the Scenario
@@ -250,8 +252,10 @@ def step_hover(step, scenario):
         f"<b>{STEPS[step]['title']}</b><br>"
         f"Average {minutes_text(duration.mean)} · {range_text(duration)}<br>"
         # Larger, so the block characters show the shape rather than a flat
-        # line, after a blank line: plotly spaces lines for the normal size
-        f"<br><span style='font-size:22px'>{sparkline(duration)}</span><br>"
+        # line, after a blank line: plotly spaces lines for the normal size.
+        # In one font (loaded in style.css), so the bars share a baseline.
+        f"<br><span style='font-size:22px;font-family:{SPARK_FONT}'>"
+        f"{sparkline(duration)}</span><br>"
         f"<span style='font-size:11px'>{minutes_text(low)} → {format_minutes(high)}</span><br>"
         "<i>Click for where these numbers come from</i>"
     )
