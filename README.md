@@ -158,9 +158,11 @@ Testing locally:
 | `model_classes.py` | The SimPy model: `Scenario`, the trauma and non-trauma pathways, `TreatmentCentreModel` and `multiple_replications`. |
 | `distributions.py` | Sampling distributions used by the model (exponential, lognormal, normal, Bernoulli, uniform). |
 | `helper_functions.py` | Logo, the looping animation player, chart target bands, results summaries and metric cards. |
+| `system_preview.py` | The live map of the department shown before a run: rooms open at each stage, and arrows as thick as the share of patients on each route. |
+| `hospital_layout.py` | Where the patient routes run on the floor plan background, shared by the preview and `make_hospital_background.py`. |
 | `data/ed_arrivals.csv` | Hourly arrival rates for each hour of the day, starting at 6am (time-dependent arrival profile). |
 | `style.css`, `.streamlit/config.toml` | Dark theme, fonts and custom styling. |
-| `resources/` | Logos, animation background images and the HSMA Display font. `make_hospital_background.py` regenerates the floor plan background used in the animation. |
+| `resources/` | Logos, animation background images and the HSMA Display font. `make_hospital_background.py` regenerates the floor plan background used in the animation, and (with `--no-arrows`) the version without floor arrows used by the preview. |
 | `stlite/` | The in-browser build: `build.py` (builds `_site/`), the `index.html` template and `stlite_shims.py` (browser-only import stand-ins and pandas setting). |
 | `.github/workflows/stlite-pages.yml` | Builds the in-browser version and publishes it to GitHub Pages on every push to `main`. |
 

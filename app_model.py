@@ -39,7 +39,13 @@ from helper_functions import (
     set_box_hover,
     summarise_results,
 )
-from model_classes import START_HOUR, Scenario, multiple_replications
+from model_classes import (
+    START_HOUR,
+    Scenario,
+    load_nelson_arrivals,
+    multiple_replications,
+)
+from system_preview import room_icon_html, system_preview_figure
 from vidigi.animation import (
     animate_activity_log,
     add_subplot_panels,
@@ -62,6 +68,12 @@ def count(n, word):
 # Where each step of the patient journey is drawn on the animation. Event names
 # must match those logged in model_classes.py; `resource` names the Scenario
 # attribute holding the number of rooms for that step.
+#
+# vidigi draws a step's rooms in a row leftwards from its x, 10 apart, starting
+# 10 to the left. Each room step's x is set so that the row, with as many rooms
+# as its slider allows (SLIDER_MAX), is centred on its bay in the background
+# image. RESOURCE_ANCHORS in resources/make_hospital_background.py must match,
+# as it draws the curtains between the bays.
 EVENT_POSITION_DF = create_event_position_df(
     [
         EventPosition(
@@ -69,7 +81,7 @@ EVENT_POSITION_DF = create_event_position_df(
         ),
         EventPosition(
             event="triage_begins",
-            x=150,
+            x=158,
             y=315,
             resource="n_triage",
             label="Being Triaged",
@@ -83,7 +95,7 @@ EVENT_POSITION_DF = create_event_position_df(
         ),
         EventPosition(
             event="MINORS_registration_begins",
-            x=290,
+            x=302,
             y=80,
             resource="n_reg",
             label="Being<br>Registered",
@@ -96,7 +108,7 @@ EVENT_POSITION_DF = create_event_position_df(
         ),
         EventPosition(
             event="MINORS_examination_begins",
-            x=460,
+            x=468,
             y=80,
             resource="n_exam",
             label="Being<br>Examined",
@@ -109,7 +121,7 @@ EVENT_POSITION_DF = create_event_position_df(
         ),
         EventPosition(
             event="MINORS_treatment_begins",
-            x=625,
+            x=633,
             y=80,
             resource="n_cubicles_1",
             label="Being<br>Treated",
@@ -123,7 +135,7 @@ EVENT_POSITION_DF = create_event_position_df(
         ),
         EventPosition(
             event="TRAUMA_stabilisation_begins",
-            x=295,
+            x=305,
             y=485,
             resource="n_trauma",
             label="Being<br>Stabilised",
@@ -136,7 +148,7 @@ EVENT_POSITION_DF = create_event_position_df(
         ),
         EventPosition(
             event="TRAUMA_treatment_begins",
-            x=630,
+            x=635,
             y=485,
             resource="n_cubicles_2",
             label="Being<br>Treated",
@@ -326,6 +338,12 @@ def run_simulation(
     event_log = detailed_outputs["trial_log"].to_dataframe()
     # run_number starts at 0, so this is the first replication
     return detailed_outputs["summary_df"], event_log[event_log["run_number"] == 0]
+
+
+@st.cache_data(show_spinner=False)
+def expected_arrivals_per_day():
+    """Patients expected in an average day: the hourly arrival rates added up."""
+    return load_nelson_arrivals()["arrival_rate"].sum()
 
 
 def clear_scenarios():
@@ -681,6 +699,54 @@ with tab1:
             width="stretch",
         )
 
+    room_counts = {
+        "n_triage": n_triage,
+        "n_reg": n_reg,
+        "n_exam": n_exam,
+        "n_cubicles_1": n_cubicles_1,
+        "n_trauma": n_trauma,
+        "n_cubicles_2": n_cubicles_2,
+    }
+
+    # Before a run: the department as the sidebar sets it up, updating as the
+    # sliders move. A run replaces it with the results and animation.
+    if not button_run_pressed:
+        st.subheader("Your emergency department")
+        # Not st.caption, which fades everything in it, example icons included.
+        # style.css makes this look like a caption, fading only the text.
+        st.markdown(
+            '<div class="preview-caption">'
+            "This is the department you're about to simulate. Blue dots "
+            f"{room_icon_html(open_room=True)} are the rooms you've opened, and "
+            f"faded circles {room_icon_html(open_room=False)} are rooms you "
+            "could still open. The thicker an arrow, the more patients take "
+            "that route. Change the sliders to see it update, then run the "
+            "simulation to send patients through it."
+            "</div>",
+            unsafe_allow_html=True,
+        )
+        # style.css gives the inner box the backdrop's shape, so the chart
+        # (which fills it) is as tall as the image at any width. On a phone the
+        # outer box scrolls sideways, so the map stays big enough to read.
+        with (
+            st.container(key="system_preview_scroll"),
+            st.container(key="system_preview_box"),
+        ):
+            st.plotly_chart(
+                system_preview_figure(
+                    EVENT_POSITION_DF,
+                    room_counts,
+                    SLIDER_MAX,
+                    prob_trauma,
+                    non_trauma_treat_p,
+                    expected_arrivals_per_day(),
+                ),
+                width="stretch",
+                height="stretch",
+                key="system_preview",
+                config={"displayModeBar": False},
+            )
+
     if button_run_pressed:
         # Progress card shown in a full-screen overlay (styled in style.css) until
         # the animation has been built; cleared with loading_box.empty() below
@@ -815,14 +881,6 @@ with tab1:
             "The number of rooms of each type you chose in the sidebar. These are "
             "the settings for this run, not results."
         )
-        room_counts = {
-            "n_triage": n_triage,
-            "n_reg": n_reg,
-            "n_exam": n_exam,
-            "n_cubicles_1": n_cubicles_1,
-            "n_trauma": n_trauma,
-            "n_cubicles_2": n_cubicles_2,
-        }
         show_room_cards(room_counts, key="reflow_thirds_rooms")
 
         st.space("small")

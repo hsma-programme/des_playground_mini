@@ -6,9 +6,20 @@ original drawio export, because the animation's event positions are tuned to the
 
 Usage (needs Pillow; the fonts are the Windows Century Gothic ones):
     python "resources/make_hospital_background.py" "resources/Full Model Background Image - Hospital Layout.png"
+
+With --no-arrows, the floor arrows are left off. That version is the backdrop
+for the app's live preview (system_preview.py), which draws the arrows itself:
+    python "resources/make_hospital_background.py" --no-arrows "resources/Full Model Background Image - Hospital Layout (no arrows).png"
+
+The arrow routes live in hospital_layout.py, shared with the app.
 """
 import sys
+from pathlib import Path
+
 from PIL import Image, ImageDraw, ImageFont
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from hospital_layout import FLOW_PATHS, NO_ARROW_TIP  # noqa: E402
 
 W, H = 3600, 1425
 SS = 2  # supersample for anti-aliasing
@@ -49,13 +60,15 @@ QUEUE_ANCHORS = {
     "exam": (460, 140),
     "nt_treat": (625, 140),
 }
+# x of each room step in app_model.py's EVENT_POSITION_DF, which must match:
+# a full row of rooms (the slider maximum) is centred on its bay
 RESOURCE_ANCHORS = {
-    "triage": 150,
-    "stab": 295,
-    "t_treat": 630,
-    "reg": 290,
-    "exam": 460,
-    "nt_treat": 625,
+    "triage": 158,
+    "stab": 305,
+    "t_treat": 635,
+    "reg": 302,
+    "exam": 468,
+    "nt_treat": 633,
 }
 
 
@@ -288,7 +301,7 @@ def ae_sign(c):
     c.text((sx0 + 145, sy0 + 98), "Emergency Department", 36, font=FONT_R, anchor="lm")
 
 
-def main(out):
+def main(out, arrows=True):
     c = Canvas()
 
     # ---- floors -------------------------------------------------------
@@ -308,34 +321,31 @@ def main(out):
         [(tx0, ENTRANCE[1]), (tx0, ty0), (tx1, ty0)],
         [(tx0, ENTRANCE[3]), (tx0, ty1), (tx1, ty1), (tx1, 822)],
         [(tx1, 755), (tx1, ry1)],
-        # trauma room
+        # trauma room (gap in the bottom wall for the red line at x=902)
         [(rx0, ry0), (rx1, ry0), (rx1, ry1), (3312, ry1)],
-        [(3270, ry1), (948, ry1)],
-        [(886, ry1), (rx0, ry1), (rx0, ry0)],
-        # non-trauma room
-        [(nx0, ny0), (908, ny0)],
-        [(972, ny0), (2556, ny0)],
+        [(3270, ry1), (936, ry1)],
+        [(rx0, ry1), (rx0, ry0)],
+        # non-trauma room (gap in the top wall for the blue line at x=922)
+        [(nx0, ny0), (888, ny0)],
+        [(956, ny0), (2556, ny0)],
         [(2622, ny0), (3262, ny0)],
         [(nx0, ny0), (nx0, ny1), (nx1, ny1), (nx1, ny0), (3322, ny0)],
     ])
 
     # ---- floor wayfinding lines -----------------------------------------
-    arrow_path(c, [(203, 205), (238, 205), (238, 480), (278, 480)], GREEN)
-    arrow_path(c, [(582, 668), (582, 742)], GREEN)
-    # trauma (red) and non-trauma (blue) lines leave triage side by side
-    arrow_path(c, [(831, 775), (917, 775), (917, 208), (966, 208)], RED)
-    arrow_path(c, [(831, 802), (940, 802), (940, 1060), (976, 1060)], BLUE)
-    arrow_path(c, [(1261, 317), (1261, 382)], RED)
-    arrow_path(c, [(1560, 420), (2290, 420), (2290, 205), (2616, 205)], RED)
-    arrow_path(c, [(2936, 312), (2936, 382)], RED)
-    arrow_path(c, [(3280, 420), (3291, 420), (3291, 604)], RED)
-    arrow_path(c, [(1271, 1162), (1271, 1237)], BLUE)
-    arrow_path(c, [(1570, 1275), (1700, 1275), (1700, 1060), (1846, 1060)], BLUE)
-    arrow_path(c, [(2126, 1162), (2126, 1237)], BLUE)
-    arrow_path(c, [(2410, 1275), (2590, 1275), (2590, 1060), (2676, 1060)], BLUE)
-    arrow_path(c, [(2590, 1046), (2590, 700), (3279, 700)], BLUE, dotted=True)
-    arrow_path(c, [(2971, 1162), (2971, 1237)], BLUE)
-    arrow_path(c, [(3270, 1275), (3292, 1275), (3292, 798)], BLUE)
+    # Left off for the app's live preview, which draws them itself with a
+    # thickness that follows the patient mix sliders
+    if arrows:
+        colours = {"green": GREEN, "red": RED, "blue": BLUE}
+        pending = None  # a route with no arrow tip, joined onto the next one
+        for flow, colour, pts in FLOW_PATHS:
+            if pts[0] in NO_ARROW_TIP:
+                pending = pts
+                continue
+            if pending is not None and pending[-1] == pts[0]:
+                pts = pending + pts[1:]
+            pending = None
+            arrow_path(c, pts, colours[colour], dotted=flow == "nt_home")
 
     # ---- patient areas -------------------------------------------------
     for k in WAIT:
@@ -374,4 +384,5 @@ def main(out):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    args = sys.argv[1:]
+    main(next(a for a in args if not a.startswith("--")), arrows="--no-arrows" not in args)

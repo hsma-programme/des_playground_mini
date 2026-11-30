@@ -21,7 +21,15 @@ from pathlib import Path
 STLITE_VERSION = "1.12.3"
 ROOT = Path(__file__).resolve().parent.parent
 
-APP_PY = ["streamlit_app.py", "app_model.py", "model_classes.py", "distributions.py", "helper_functions.py"]
+APP_PY = [
+    "streamlit_app.py",
+    "app_model.py",
+    "model_classes.py",
+    "distributions.py",
+    "helper_functions.py",
+    "hospital_layout.py",
+    "system_preview.py",
+]
 # Listed one by one: resources/ also holds .drawio sources, .ttf fonts and build scripts
 APP_FILES = [
     "style.css",
@@ -29,6 +37,7 @@ APP_FILES = [
     "resources/Chalky HSMA-07-wide white logo tall with tagline - new tagline.png",
     "resources/NIHR_APPLIED_RESEARCH_COLLABORATION_Logo_Horizontal_RGB_WHITE.png",
     "resources/hsma_qr.png",
+    "resources/Full Model Background Image - Hospital Layout (no arrows).png",
     "resources/fonts/hsma-display/HSMADisplay-Regular.woff2",
 ]  # config.toml goes in via streamlitConfig instead
 

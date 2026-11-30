@@ -506,3 +506,28 @@ select.mobile-nav,
 		font-size: 1rem !important;
 	}
 }
+
+/* ---- Live department preview (shown before a run) ---- */
+/* The chart fills this box (height="stretch" in app_model.py), so giving the
+	box the backdrop image's shape keeps the chart as tall as the image at any
+	width, with no gap above or below it. */
+.st-key-system_preview_box {
+	aspect-ratio: 3600 / 1425;
+}
+/* Looks like st.caption, but fades only the text, so the example room icons
+	in it show in their true colours. */
+.preview-caption {
+	font-size: 0.875rem;
+	color: rgba(250, 250, 250, 0.6);
+	margin-bottom: 1rem;
+}
+/* On a phone the map would shrink until its labels were unreadable, so keep
+	it at least this wide and let it scroll sideways instead. */
+@media (max-width: 767.98px) {
+	.st-key-system_preview_scroll {
+		overflow-x: auto;
+	}
+	.st-key-system_preview_box {
+		min-width: 760px;
+	}
+}
