@@ -45,6 +45,7 @@ from model_classes import (
     load_nelson_arrivals,
     multiple_replications,
 )
+from step_info import show_step_details
 from system_preview import room_icon_html, system_preview_figure
 from vidigi.animation import (
     animate_activity_log,
@@ -382,6 +383,13 @@ def run_simulation(
 def expected_arrivals_per_day():
     """Patients expected in an average day: the hourly arrival rates added up."""
     return load_nelson_arrivals()["arrival_rate"].sum()
+
+
+def pick_preview_step():
+    """Map click callback: remember what was clicked, for the panel under the map."""
+    points = st.session_state["system_preview"].selection.points
+    if points and points[0].get("customdata"):
+        st.session_state["preview_step"] = points[0]["customdata"][0]
 
 
 def clear_scenarios():
@@ -806,12 +814,18 @@ with tab1:
                     prob_trauma,
                     non_trauma_treat_p,
                     expected_arrivals_per_day() * demand_multiplier,
+                    args,
                 ),
                 width="stretch",
                 height="stretch",
                 key="system_preview",
                 config={"displayModeBar": False},
+                # Clicking a room, waiting area, the entrance or a route label
+                # opens its explanation below
+                on_select=pick_preview_step,
+                selection_mode="points",
             )
+        show_step_details(st.session_state.get("preview_step"), args, demand_multiplier)
 
     if button_run_pressed:
         # Progress card shown in a full-screen overlay (styled in style.css) until

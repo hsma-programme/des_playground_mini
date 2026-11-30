@@ -159,6 +159,7 @@ Testing locally:
 | `distributions.py` | Sampling distributions used by the model (exponential, lognormal, normal, Bernoulli, uniform). |
 | `helper_functions.py` | Logo, the looping animation player, chart target bands, results summaries and metric cards. |
 | `system_preview.py` | The live map of the department shown before a run: rooms open at each stage, and arrows as thick as the share of patients on each route. |
+| `step_info.py` | What each part of the pre-run map means: the hover text, and the panel shown when a room, waiting area, the entrance or a route label is clicked (each step's time distribution, with made-up example records to show how one is fitted). |
 | `hospital_layout.py` | Where the patient routes run on the floor plan background, shared by the preview and `make_hospital_background.py`. |
 | `data/ed_arrivals.csv` | Hourly arrival rates for each hour of the day, starting at 6am (time-dependent arrival profile). |
 | `style.css`, `.streamlit/config.toml` | Dark theme, fonts and custom styling. |

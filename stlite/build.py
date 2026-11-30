@@ -29,6 +29,7 @@ APP_PY = [
     "helper_functions.py",
     "hospital_layout.py",
     "system_preview.py",
+    "step_info.py",
 ]
 # Listed one by one: resources/ also holds .drawio sources, .ttf fonts and build scripts
 APP_FILES = [

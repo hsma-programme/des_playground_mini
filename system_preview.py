@@ -24,6 +24,13 @@ from hospital_layout import (
     PLOT_W,
     px_to_plot,
 )
+from step_info import (
+    STEP_BY_RESOURCE,
+    arrivals_hover,
+    split_hover,
+    step_hover,
+    wait_hover,
+)
 
 BACKGROUND_PATH = (
     Path(__file__).parent
@@ -255,6 +262,52 @@ def _add_route(fig, flow, colour, points, share, arrow_tip):
         )
 
 
+# Clicking a point selects it, and plotly then fades every unselected point.
+# The map's markers keep their look whatever is clicked.
+KEEP_LOOK = dict(
+    selected=dict(marker=dict(opacity=1)),
+    unselected=dict(marker=dict(opacity=1)),
+)
+
+# Invisible markers that make an area of the map hoverable and clickable
+HIT_MARKER = dict(color="rgba(0, 0, 0, 0)", size=22)
+
+# Which click target each route label belongs to (keyed as FLOW_LABELS)
+LABEL_TARGETS = {
+    "all": "arrivals",
+    "trauma": "split_trauma",
+    "non_trauma": "split_trauma",
+    "nt_home": "split_treat",
+    "nt_treated": "split_treat",
+}
+
+
+def _add_hit_area(fig, xs, ys, target, hover):
+    """Invisible markers at (xs, ys): hovering shows `hover`, clicking picks `target`."""
+    fig.add_trace(
+        go.Scatter(
+            x=list(xs),
+            y=list(ys),
+            mode="markers",
+            marker=HIT_MARKER,
+            customdata=[[target]] * len(xs),
+            hovertemplate=hover + "<extra></extra>",
+            showlegend=False,
+            **KEEP_LOOK,
+        )
+    )
+
+
+def _points_along(points, spacing=25):
+    """Points every `spacing` image pixels along a route, in plot units."""
+    along = [points[0]]
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        length = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+        n = max(1, round(length / spacing))
+        along += [(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n) for i in range(1, n + 1)]
+    return [px_to_plot(x, y) for x, y in along]
+
+
 def system_preview_figure(
     event_position_df,
     room_counts,
@@ -262,6 +315,7 @@ def system_preview_figure(
     prob_trauma,
     non_trauma_treat_p,
     arrivals_per_day,
+    scenario,
 ):
     """
     The emergency department as it is set up in the sidebar, before any patients.
@@ -278,6 +332,12 @@ def system_preview_figure(
         The patient mix sliders.
     arrivals_per_day: float
         Expected arrivals in a day, for the "~N a day" labels.
+    scenario: model_classes.Scenario
+        The model as set up, for each step's time in the hover text.
+
+    Rooms, waiting areas, the entrance and the route labels can be clicked:
+    each clicked point's ``customdata`` names what was clicked, for
+    step_info.show_step_details.
     """
     fig = go.Figure()
 
@@ -298,7 +358,9 @@ def system_preview_figure(
     for stage in stages.itertuples():
         open_rooms = int(room_counts[stage.resource])
         max_rooms = slider_max[stage.resource]
-        hover = f"{ROOM_NAMES[stage.resource]}: {open_rooms} open (up to {max_rooms})"
+        step = STEP_BY_RESOURCE[stage.resource]
+        rooms = f"{ROOM_NAMES[stage.resource]}: {open_rooms} open (up to {max_rooms})"
+        about_step = step_hover(step, scenario)
         slots_x = [stage.x - ROOM_GAP * (i + 1) for i in range(max_rooms)]
         y = stage.y + ROOM_OFFSET_Y
         fig.add_trace(
@@ -312,8 +374,12 @@ def system_preview_figure(
                     color=CLOSED_ROOM_COLOUR,
                     line=dict(width=CLOSED_ROOM_LINE),
                 ),
-                hovertemplate=hover + " - room not open<extra></extra>",
+                customdata=[[step]] * (max_rooms - open_rooms),
+                hovertemplate=(
+                    f"{rooms} - this one isn't open<br><br>{about_step}<extra></extra>"
+                ),
                 showlegend=False,
+                **KEEP_LOOK,
             )
         )
         fig.add_trace(
@@ -323,8 +389,10 @@ def system_preview_figure(
                 mode="markers",
                 marker=dict(color=ROOM_COLOUR, size=ROOM_SIZE),
                 opacity=ROOM_OPACITY,
-                hovertemplate=hover + "<extra></extra>",
+                customdata=[[step]] * open_rooms,
+                hovertemplate=f"{rooms}<br><br>{about_step}<extra></extra>",
                 showlegend=False,
+                **KEEP_LOOK,
             )
         )
         # Count badge above the right-hand end of the row of rooms
@@ -354,6 +422,38 @@ def system_preview_figure(
             borderwidth=1,
             borderpad=4,
             opacity=1 if shares[flow] > 0 else 0.55,
+        )
+
+    # ---- click targets beyond the rooms -------------------------------------
+    # Waiting areas: over the seats vidigi puts queueing patients in (10 to a
+    # row, 10 apart, leftwards from the queue's anchor; rows 22 apart)
+    resource_steps = dict(zip(stages["event"], stages["resource"].map(STEP_BY_RESOURCE)))
+    queues = event_position_df[event_position_df["event"].str.endswith("_wait_begins")]
+    for queue in queues.itertuples():
+        step = resource_steps[queue.event.replace("_wait_begins", "_begins")]
+        seats = [(queue.x - 10 * k, queue.y + 22 * row) for row in range(3) for k in range(10)]
+        _add_hit_area(fig, *zip(*seats), f"wait_{step}", wait_hover(step))
+
+    # The entrance: along the arrow in from the door
+    entrance = next(points for flow, _, points in FLOW_PATHS if flow == "all")
+    _add_hit_area(
+        fig, *zip(*_points_along(entrance)), "arrivals", arrivals_hover(arrivals_per_day)
+    )
+
+    # Route labels: a short row of targets under each pill
+    for flow, (x, y) in FLOW_LABELS.items():
+        target = LABEL_TARGETS[flow]
+        label_x, label_y = px_to_plot(x, y)
+        hover = (
+            arrivals_hover(arrivals_per_day)
+            if target == "arrivals"
+            else split_hover(
+                target, prob_trauma if target == "split_trauma" else non_trauma_treat_p
+            )
+        )
+        offsets = range(-30, 31, 10)
+        _add_hit_area(
+            fig, [label_x + dx for dx in offsets], [label_y] * len(offsets), target, hover
         )
 
     # ---- backdrop and axes -------------------------------------------------
@@ -392,6 +492,7 @@ def system_preview_figure(
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         showlegend=False,
-        hoverlabel=dict(font_size=13),
+        hovermode="closest",
+        hoverlabel=dict(font_size=13, align="left"),
     )
     return fig
