@@ -917,42 +917,63 @@ with tab1:
                 "TRAUMA_treatment_wait_begins": ("Trauma treatment", "#ef3b2c"),
             }
 
-            # Sample hourly rather than every frame - each frame carries the whole
-            # line revealed so far, so 5-minute samples would bloat the figure
+            # Sample on the animation's own frame grid, so the chart shows the
+            # same queues as the frame above it (sparser samples would hold a
+            # stale count for frames after a queue had emptied or formed)
             queue_sizes = queue_size_over_time(
                 single_log,
                 event_list=list(queue_events),
                 limit_duration=anim_days * 60 * 24,
-                every_x_time_units=60,
+                every_x_time_units=EVERY_X_MINUTES,
             ).pivot(index="snapshot_time", columns="event", values="count")
 
             # One frame per snapshot, starting at time 0
             frame_times = np.arange(len(animated_plot.frames)) * EVERY_X_MINUTES
+
+            # Each frame carries the whole line revealed so far, so keep only the
+            # samples where a queue changes size. With shape="hv" the line is
+            # drawn the same, and the figure stays small.
+            queue_changes = {
+                event: queue_sizes[event][
+                    queue_sizes[event].ne(queue_sizes[event].shift())
+                ]
+                for event in queue_events
+            }
+            # Queue size at each frame time, to extend each line to "now"
+            queue_at_frame = queue_sizes.reindex(frame_times, method="ffill")
 
             # Traces are returned as plain dicts rather than go.Scatter - plotly
             # validates them when they are attached to each frame anyway, and
             # building ~8,600 validated go.Scatter objects first is slow
             def queue_traces(frame_name, frame_index):
                 current_time = frame_times[frame_index]
-                revealed = queue_sizes[queue_sizes.index <= current_time]
-                # Extend each line to the current frame time, holding the last
-                # hourly value, so the line moves on every frame
-                x = np.append(revealed.index.values, current_time) / (60 * 24)
-                return [
-                    dict(
-                        type="scatter",
-                        x=x,
-                        y=np.append(revealed[event].values, revealed[event].iloc[-1]),
-                        mode="lines",
-                        line=dict(color=colour, shape="hv", width=2),
-                        name=label,
-                        showlegend=True,
-                        hovertemplate="%{y} waiting<extra>" + label + "</extra>",
-                        xaxis="x2",
-                        yaxis="y2",
+                traces = []
+                for event, (label, colour) in queue_events.items():
+                    changes = queue_changes[event]
+                    revealed = changes[changes.index <= current_time]
+                    # End the line at the current frame time with the current
+                    # count, so it moves on every frame
+                    x = np.append(revealed.index.values, current_time) / (60 * 24)
+                    y = np.append(
+                        revealed.values, queue_at_frame.at[current_time, event]
                     )
-                    for event, (label, colour) in queue_events.items()
-                ]
+                    traces.append(
+                        dict(
+                            type="scatter",
+                            x=x,
+                            y=y,
+                            mode="lines",
+                            line=dict(color=colour, shape="hv", width=2),
+                            name=label,
+                            showlegend=True,
+                            hovertemplate="%{y} waiting<extra>"
+                            + label
+                            + "</extra>",
+                            xaxis="x2",
+                            yaxis="y2",
+                        )
+                    )
+                return traces
 
             my_bar.progress(85, text="Adding the queue chart panel...")
 
@@ -1025,7 +1046,7 @@ with tab1:
                 updatemenus=[dict(pad=dict(t=16))],
             )
 
-            del queue_sizes
+            del queue_sizes, queue_changes, queue_at_frame
             gc.collect()
 
             my_bar.progress(98, text="Sending the animation to your browser...")
