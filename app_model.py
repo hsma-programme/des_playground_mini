@@ -167,9 +167,10 @@ st.set_page_config(
 if "session_results" not in st.session_state:
     st.session_state["session_results"] = []
 
-# Fewest rooms used so far in a run where every metric was in the green
+# Fewest rooms used so far in a run where every metric was in the green, for
+# each demand level (keyed by the demand slider's value)
 if "best_rooms" not in st.session_state:
-    st.session_state["best_rooms"] = None
+    st.session_state["best_rooms"] = {}
 
 # Starting values for the sidebar sliders (set once, so presets can overwrite them)
 SLIDER_DEFAULTS = dict(
@@ -184,6 +185,21 @@ SLIDER_DEFAULTS = dict(
 )
 for slider_key, slider_value in SLIDER_DEFAULTS.items():
     st.session_state.setdefault(slider_key, slider_value)
+
+# Change in demand (%) from the arrival profile. Kept out of SLIDER_DEFAULTS so
+# the presets, which only set rooms and patient mix, leave it alone.
+DEMAND_DEFAULT = 0
+st.session_state.setdefault("demand_change", DEMAND_DEFAULT)
+
+# Starting values for the Advanced Parameters sliders
+ADVANCED_DEFAULTS = dict(seed=42, n_reps=5, run_time_days=4)
+for slider_key, slider_value in ADVANCED_DEFAULTS.items():
+    st.session_state.setdefault(slider_key, slider_value)
+
+
+def demand_text(fraction):
+    """E.g. demand_text(0.2) -> "demand +20%"; "" for no change."""
+    return "" if math.isclose(fraction, 0, abs_tol=1e-9) else f"demand {fraction:+.0%}"
 
 # Largest value each room slider can take
 SLIDER_MAX = dict(
@@ -238,6 +254,16 @@ def apply_preset(name):
     st.session_state["run_requested"] = True
 
 
+def reset_to_defaults():
+    """Button callback: put every sidebar slider back to its starting value."""
+    for slider_key, slider_value in {
+        **SLIDER_DEFAULTS,
+        "demand_change": DEMAND_DEFAULT,
+        **ADVANCED_DEFAULTS,
+    }.items():
+        st.session_state[slider_key] = slider_value
+
+
 # Result columns that record each slider, so a run can be matched to a preset
 PARAM_COLUMNS = {
     "Triage\nCubicles": "n_triage",
@@ -263,10 +289,19 @@ def matching_preset(run_params):
     return None
 
 
+# Result column recording the demand slider, as a fraction (0.2 for +20%)
+DEMAND_COLUMN = "Change in\ndemand"
+
+
 def scenario_label(run_number, params_row):
-    """E.g. 'Scenario 2 (Balanced)', or 'Scenario 2 (Custom)' if no preset matches."""
+    """
+    E.g. 'Scenario 2 (Balanced)', or 'Scenario 2 (Custom)' if no preset
+    matches, with the demand added if it was changed:
+    'Scenario 2 (Balanced, demand +20%)'.
+    """
     run_params = {key: params_row[col] for col, key in PARAM_COLUMNS.items()}
-    return f"Scenario {run_number} ({matching_preset(run_params) or 'Custom'})"
+    parts = [matching_preset(run_params) or "Custom", demand_text(params_row[DEMAND_COLUMN])]
+    return f"Scenario {run_number} ({', '.join(part for part in parts if part)})"
 
 
 # Explanation of the utilisation target, above the utilisation charts
@@ -288,6 +323,7 @@ If utilisation is above this point, you may want to **increase** the number of t
 INDEX_UNPINNED = {"_index": st.column_config.Column(pinned=False)}
 
 SETTING_COLUMNS = list(PARAM_COLUMNS) + [
+    DEMAND_COLUMN,
     "Random Seed",
     "Run Length\n(days)",
     "Replications",
@@ -312,6 +348,7 @@ def run_simulation(
     n_cubicles_2,
     non_trauma_treat_p,
     prob_trauma,
+    demand_multiplier,
     n_reps,
     run_time_days,
 ):
@@ -331,6 +368,7 @@ def run_simulation(
         n_cubicles_2=n_cubicles_2,
         non_trauma_treat_p=non_trauma_treat_p,
         prob_trauma=prob_trauma,
+        demand_multiplier=demand_multiplier,
     )
     detailed_outputs = multiple_replications(
         scenario, n_reps=n_reps, rc_period=run_time_days * 60 * 24, summary=False
@@ -349,16 +387,18 @@ def expected_arrivals_per_day():
 def clear_scenarios():
     """Button callback: forget the scenarios run so far (and the best score)."""
     st.session_state["session_results"] = []
-    st.session_state["best_rooms"] = None
+    st.session_state["best_rooms"] = {}
 
 
-def challenge_message(total_rooms):
+def challenge_message(total_rooms, demand_change):
     message = (
         "🏆 **Your challenge:** get every utilisation and wait metric into the "
         "green, using as few rooms as you can."
     )
-    if st.session_state["best_rooms"] is not None:
-        message += f" Best so far: **{st.session_state['best_rooms']} rooms**."
+    best_rooms = st.session_state["best_rooms"].get(demand_change)
+    if best_rooms is not None:
+        at_demand = "" if demand_change == 0 else f" at {demand_change:+d}% demand"
+        message += f" Best so far{at_demand}: **{best_rooms} rooms**."
     message += f"\n\nTotal rooms in use in your scenario: **{total_rooms}**"
     return message
 
@@ -536,6 +576,14 @@ with st.sidebar:
         )
         or run_requested
     )
+    st.button(
+        "↺ Reset to defaults",
+        key="reset_defaults",
+        on_click=reset_to_defaults,
+        width="stretch",
+        type="tertiary",
+        help="Put every setting back to its starting value. Your scenarios so far are kept.",
+    )
 
     st.subheader("Triage")
     n_triage = st.slider(
@@ -589,7 +637,24 @@ with st.sidebar:
 
     st.markdown("<div style='height: 1rem'></div>", unsafe_allow_html=True)
 
-    st.subheader("Patient Mix")
+    st.subheader("Patient Demand & Mix")
+    demand_change = st.slider(
+        "📈 Change in patient demand",
+        -50,
+        50,
+        step=5,
+        format="%+d%%",
+        help=(
+            "How many more (or fewer) patients arrive than usual. +20% means a "
+            "fifth more patients at every hour of the day; -50% means half as many."
+        ),
+        key="demand_change",
+    )
+    demand_multiplier = 1 + demand_change / 100
+    st.caption(
+        f"About {expected_arrivals_per_day() * demand_multiplier:,.0f} patients a day"
+    )
+
     prob_trauma = st.slider(
         "🚑 Probability that a new arrival is a trauma patient",
         0.0,
@@ -616,7 +681,7 @@ with st.sidebar:
             1,
             1000,
             step=1,
-            value=42,
+            key="seed",
             help=(
                 "Computers make 'random' numbers by following a recipe that starts "
                 "from a number called a seed. The same seed gives exactly the same "
@@ -629,7 +694,7 @@ with st.sidebar:
             1,
             10,
             step=1,
-            value=5,
+            key="n_reps",
             help=(
                 "Patients arrive at random, so every run turns out a little "
                 "different. Running the simulation several times shows how much of "
@@ -643,7 +708,7 @@ with st.sidebar:
             1,
             30,
             step=1,
-            value=4,
+            key="run_time_days",
             help="How long each run lasts. Longer runs give steadier results but take longer to compute.",
         )
 
@@ -661,6 +726,7 @@ with tab1:
         n_cubicles_2=n_cubicles_2,
         non_trauma_treat_p=non_trauma_treat_p,
         prob_trauma=prob_trauma,
+        demand_multiplier=demand_multiplier,
     )
 
     st.markdown(
@@ -739,7 +805,7 @@ with tab1:
                     SLIDER_MAX,
                     prob_trauma,
                     non_trauma_treat_p,
-                    expected_arrivals_per_day(),
+                    expected_arrivals_per_day() * demand_multiplier,
                 ),
                 width="stretch",
                 height="stretch",
@@ -774,6 +840,7 @@ with tab1:
             n_cubicles_2=n_cubicles_2,
             non_trauma_treat_p=non_trauma_treat_p,
             prob_trauma=prob_trauma,
+            demand_multiplier=demand_multiplier,
             n_reps=n_reps,
             run_time_days=run_time_days,
         )
@@ -798,6 +865,7 @@ with tab1:
         results_for_state["Probability non-trauma patients\nrequire treatment"] = (
             args.non_trauma_treat_p
         )
+        results_for_state[DEMAND_COLUMN] = demand_change / 100
         results_for_state["Model Run"] = len(st.session_state["session_results"]) + 1
         results_for_state["Random Seed"] = seed
         results_for_state["Run Length\n(days)"] = run_time_days
@@ -814,6 +882,7 @@ with tab1:
             "Trauma\nTreatment Cubicles",
             "Probability patient\nis a trauma patient",
             "Probability non-trauma patients\nrequire treatment",
+            DEMAND_COLUMN,
             "Random Seed",
             "Run Length\n(days)",
             "Replications",
@@ -875,7 +944,9 @@ with tab1:
             {key: st.session_state[key] for key in SLIDER_DEFAULTS}
         )
         st.markdown(
-            f"**Run type:** {f'Preset - {chosen_preset}' if chosen_preset else 'Custom'}"
+            f"**Run type:** {f'Preset - {chosen_preset}' if chosen_preset else 'Custom'}  \n"
+            f"**Demand:** {'Normal' if demand_change == 0 else f'{demand_change:+d}%'} "
+            f"(about {expected_arrivals_per_day() * demand_multiplier:,.0f} patients a day)"
         )
         st.caption(
             "The number of rooms of each type you chose in the sidebar. These are "
@@ -914,16 +985,19 @@ with tab1:
 
         if n_in_range == n_metrics:
             st.balloons()
-            best_rooms = st.session_state["best_rooms"]
+            # Best scores are kept per demand level
+            at_demand = "" if demand_change == 0 else f" at {demand_change:+d}% demand"
+            best_rooms = st.session_state["best_rooms"].get(demand_change)
             if best_rooms is None or total_rooms < best_rooms:
-                st.session_state["best_rooms"] = total_rooms
+                st.session_state["best_rooms"][demand_change] = total_rooms
                 st.success(
-                    f"🎉 Everything is in the green with {total_rooms} rooms - a new best!"
+                    f"🎉 Everything is in the green with {total_rooms} rooms"
+                    f"{at_demand} - a new best!"
                 )
             else:
                 st.success(
                     f"Everything is in the green with {total_rooms} rooms. "
-                    f"Your best is {best_rooms} - can you do it with fewer?"
+                    f"Your best{at_demand} is {best_rooms} - can you do it with fewer?"
                 )
 
         st.space("medium")
@@ -1324,7 +1398,7 @@ with tab1:
 
                 st.table(per_run_table(results, "wait"))
 
-    challenge_box.info(challenge_message(total_rooms))
+    challenge_box.info(challenge_message(total_rooms, demand_change))
 
 #################################################
 # Create area for exploring all session results
@@ -1341,9 +1415,14 @@ with tab2:
         }
         scenario_order = list(scenario_labels.values())
 
-        # The best scenario so far, laid out like the results on the Simulate tab
+        # The best scenario so far, laid out like the results on the Simulate
+        # tab. Lower demand needs fewer rooms, so it only competes with
+        # scenarios run at the same demand as the latest one.
+        latest_demand = st.session_state["session_results"][-1][DEMAND_COLUMN].iloc[0]
         best_run, best_rows, best_summary, best_room_counts = best_scenario(
-            all_run_results
+            all_run_results[
+                np.isclose(all_run_results[DEMAND_COLUMN], latest_demand)
+            ]
         )
         n_green = best_summary["util_in_range"] + best_summary["wait_in_range"]
         n_measures = best_summary["n_util"] + best_summary["n_wait"]
@@ -1354,8 +1433,10 @@ with tab2:
                 f"green, using **{sum(best_room_counts.values()):.0f} rooms**."
             )
             st.caption(
-                "Chosen as the scenario with the most results in the green, then "
-                "the fewest rooms, then the shortest longest wait."
+                "Chosen from the scenarios run at the same demand as your latest "
+                f"one ({'normal demand' if latest_demand == 0 else demand_text(latest_demand)}), "
+                "as the one with the most results in the green, then the fewest "
+                "rooms, then the shortest longest wait."
             )
             st.caption(
                 "The number of rooms of each type in this scenario. These are its "

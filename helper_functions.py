@@ -671,7 +671,8 @@ def scenario_settings_table(all_run_results, scenario_labels, setting_columns):
     setting_columns: list of str
         The settings columns of ``all_run_results``, in display order. Names may
         contain line breaks, which are shown as spaces. Those starting
-        "Probability" are shown as percentages, the rest as whole numbers.
+        "Probability" are shown as percentages, those starting "Change in
+        demand" as signed percentages (e.g. +20%), the rest as whole numbers.
 
     Returns:
     -------
@@ -683,9 +684,12 @@ def scenario_settings_table(all_run_results, scenario_labels, setting_columns):
     table.columns = [scenario_labels.get(run, f"Scenario {run}") for run in table.columns]
 
     probabilities = [row for row in table.index if row.startswith("Probability")]
-    counts = [row for row in table.index if row not in probabilities]
-    return table.style.format("{:.0%}", subset=(probabilities, table.columns)).format(
-        "{:,.0f}", subset=(counts, table.columns)
+    changes = [row for row in table.index if row.startswith("Change in demand")]
+    counts = [row for row in table.index if row not in probabilities + changes]
+    return (
+        table.style.format("{:.0%}", subset=(probabilities, table.columns))
+        .format("{:+.0%}", subset=(changes, table.columns))
+        .format("{:,.0f}", subset=(counts, table.columns))
     )
 
 

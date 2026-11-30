@@ -150,6 +150,9 @@ DEFAULT_NON_TRAUMA_TREAT_P = 0.60
 # proportion of patients triaged as trauma
 DEFAULT_PROB_TRAUMA = 0.12
 
+# Multiplier applied to every hourly arrival rate (1.0 = the profile as-is)
+DEFAULT_DEMAND_MULTIPLIER = 1.0
+
 
 # Resource counts
 
@@ -274,6 +277,7 @@ class Scenario:
         non_trauma_treat_p: Optional[float] = DEFAULT_NON_TRAUMA_TREAT_P,
         prob_trauma: Optional[float] = DEFAULT_PROB_TRAUMA,
         arrival_profile: Optional[pd.DataFrame | None] = None,
+        demand_multiplier: Optional[float] = DEFAULT_DEMAND_MULTIPLIER,
     ):
         """
         Create a scenario to parameterise the simulation model
@@ -347,6 +351,10 @@ class Scenario:
             should be 24 rows (one per hour of the day, starting at
             START_HOUR)
 
+        demand_multiplier: float
+            Scales every hourly arrival rate in the arrival profile, e.g. 1.2
+            for 20% more patients than the profile expects. Must be above 0.
+
         See also:
         ---------
         datasets.load_nelson_arrivals()
@@ -371,11 +379,23 @@ class Scenario:
         self.non_trauma_treat_p = non_trauma_treat_p
         self.prob_trauma = prob_trauma
 
+        if demand_multiplier <= 0:
+            raise ValueError(
+                f"demand_multiplier must be above 0, but was {demand_multiplier}"
+            )
+        self.demand_multiplier = demand_multiplier
+
         if arrival_profile is None:
-            self.arrivals = load_nelson_arrivals()
+            arrival_profile = load_nelson_arrivals()
         else:
-            if valid_arrival_profile(arrival_profile):
-                self.arrivals = arrival_profile
+            valid_arrival_profile(arrival_profile)
+
+        # Scale once here rather than in init_nspp, which reruns for every
+        # replication. Copied so a profile passed in is left unchanged.
+        self.arrivals = arrival_profile.copy()
+        self.arrivals["arrival_rate"] = (
+            self.arrivals["arrival_rate"] * demand_multiplier
+        )
 
         self.init_sampling()
 
