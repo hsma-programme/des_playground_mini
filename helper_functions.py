@@ -860,7 +860,7 @@ def describe_results(results, room_counts):
     """
     Describe a run in a couple of plain-English lines.
 
-    Points at the stage with the longest queue (if any is over the target) and
+    Points at the stage with the longest average wait (if any is over the target) and
     at the quietest resource (if it is under-used and could lose a room). Each
     finding is its own box, side by side, with a suggestion shown as a hint pill.
 
@@ -889,7 +889,7 @@ def describe_results(results, room_counts):
     if waits:
         wait, name, stage = max(waits, key=lambda w: w[0])
         lines.append(
-            f"The longest queue was for <strong>{name}</strong>:<br>patients waited "
+            f"The longest wait was for <strong>{name}</strong>:<br>patients waited "
             f"{format_minutes(wait)} on average. "
             + hint_pill(f"Try adding a {stage['resource']}")
         )
